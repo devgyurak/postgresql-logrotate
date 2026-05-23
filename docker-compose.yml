@@ -1,0 +1,75 @@
+services:
+  postgres-master:
+    build:
+      context: .
+      args:
+        POSTGRES_IMAGE: postgres:${POSTGRES_VERSION:-17.10}
+    image: ${IMAGE_NAME:-postgresql-logrotate}:${POSTGRES_VERSION:-17.10}
+    container_name: postgres-master
+    restart: unless-stopped
+    environment:
+      TZ: ${TZ:-Asia/Seoul}
+      POSTGRES_REPLICATION_MODE: master
+      POSTGRES_DB: ${POSTGRES_DB:-app}
+      POSTGRES_USER: ${POSTGRES_USER:-postgres}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-postgres}
+      POSTGRES_REPLICATION_USER: ${POSTGRES_REPLICATION_USER:-replicator}
+      POSTGRES_REPLICATION_PASSWORD: ${POSTGRES_REPLICATION_PASSWORD:-replicator-password}
+      POSTGRES_REPLICATION_NETWORK: ${POSTGRES_REPLICATION_NETWORK:-0.0.0.0/0}
+      POSTGRES_ALLOWED_NETWORK: ${POSTGRES_ALLOWED_NETWORK:-0.0.0.0/0}
+      POSTGRES_READONLY_USER: ${POSTGRES_READONLY_USER:-devgyurak}
+      POSTGRES_READONLY_PASSWORD: "${POSTGRES_READONLY_PASSWORD:-test-password}"
+      POSTGRES_SLOW_QUERY_MS: ${POSTGRES_SLOW_QUERY_MS:-500}
+    ports:
+      - "${POSTGRES_MASTER_PORT:-5432}:5432"
+    volumes:
+      - postgres-master-data:/var/lib/postgresql/data
+      - postgres-master-logs:/var/log/postgresql
+    healthcheck:
+      test:
+        [
+          "CMD-SHELL",
+          'pg_isready -U "$${POSTGRES_USER}" -d "$${POSTGRES_DB}" && [ "$$(psql -U "$${POSTGRES_USER}" -d "$${POSTGRES_DB}" -tAc ''select pg_is_in_recovery()'')" = "f" ]',
+        ]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 30s
+
+  postgres-replica:
+    build:
+      context: .
+      args:
+        POSTGRES_IMAGE: postgres:${POSTGRES_VERSION:-17.10}
+    image: ${IMAGE_NAME:-postgresql-logrotate}:${POSTGRES_VERSION:-17.10}
+    container_name: postgres-replica
+    restart: unless-stopped
+    environment:
+      TZ: ${TZ:-Asia/Seoul}
+      POSTGRES_REPLICATION_MODE: replica
+      POSTGRES_PRIMARY_HOST: ${POSTGRES_PRIMARY_HOST:-postgres-master}
+      POSTGRES_PRIMARY_PORT: ${POSTGRES_PRIMARY_PORT:-5432}
+      POSTGRES_REPLICATION_USER: ${POSTGRES_REPLICATION_USER:-replicator}
+      POSTGRES_REPLICATION_PASSWORD: ${POSTGRES_REPLICATION_PASSWORD:-replicator-password}
+      POSTGRES_SLOW_QUERY_MS: ${POSTGRES_SLOW_QUERY_MS:-500}
+    ports:
+      - "${POSTGRES_REPLICA_PORT:-5433}:5432"
+    volumes:
+      - postgres-replica-data:/var/lib/postgresql/data
+      - postgres-replica-logs:/var/log/postgresql
+    healthcheck:
+      test:
+        [
+          "CMD-SHELL",
+          'pg_isready -U postgres -d postgres && [ "$$(psql -U postgres -d postgres -tAc ''select pg_is_in_recovery()'')" = "t" ]',
+        ]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 60s
+
+volumes:
+  postgres-master-data:
+  postgres-master-logs:
+  postgres-replica-data:
+  postgres-replica-logs:

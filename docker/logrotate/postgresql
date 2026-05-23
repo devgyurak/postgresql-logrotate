@@ -1,0 +1,15 @@
+/var/log/postgresql/postgresql.log
+/var/log/postgresql/postgresql-slow.log
+/var/log/postgresql/postgresql-error.log {
+    daily
+    rotate 365
+    maxage 365
+    missingok
+    notifempty
+    compress
+    dateext
+    dateformat -%Y%m%d
+    copytruncate
+    create 0640 postgres postgres
+    su postgres postgres
+}

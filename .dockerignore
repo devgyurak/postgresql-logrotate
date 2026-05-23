@@ -1,0 +1,4 @@
+.env
+.git
+postgres-data
+postgres-logs
