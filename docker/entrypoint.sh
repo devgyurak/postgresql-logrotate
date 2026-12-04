@@ -66,6 +66,22 @@ validate_replication_mode() {
     export POSTGRES_REPLICATION_MODE
 }
 
+validate_init_users() {
+    # Only matters before initdb runs; replicas are cloned and never run init scripts.
+    if [ "${POSTGRES_REPLICATION_MODE}" = "replica" ] || [ -s "${PGDATA}/PG_VERSION" ]; then
+        return
+    fi
+
+    local superuser="${POSTGRES_USER:-postgres}"
+    local readonly_user="${POSTGRES_READONLY_USER:-devgyurak}"
+
+    if [ "${superuser}" = "${readonly_user}" ]; then
+        echo "POSTGRES_USER and POSTGRES_READONLY_USER must be different (both are '${superuser}')." >&2
+        echo "The read-only role is created with NOSUPERUSER, which cannot be applied to the bootstrap superuser." >&2
+        exit 1
+    fi
+}
+
 bootstrap_replica() {
     if [ "${POSTGRES_REPLICATION_MODE:-master}" != "replica" ] || ! is_postgres_command "$@"; then
         return
@@ -117,6 +133,7 @@ bootstrap_replica() {
 }
 
 validate_replication_mode
+validate_init_users
 
 if [ "$(id -u)" = "0" ]; then
     setup_timezone

@@ -182,7 +182,7 @@ logrotate는 세 로그 파일을 모두 관리합니다.
 | `POSTGRES_PRIMARY_PORT` | replica가 접속할 master 포트 | `5432` |
 | `POSTGRES_REPLICATION_NETWORK` | master가 허용할 replica IP 대역 | `10.0.0.20/32` |
 | `POSTGRES_ALLOWED_NETWORK` | client 접속 허용 대역 | `10.0.0.30/32` |
-| `POSTGRES_READONLY_USER` | 읽기 전용 사용자 | `devgyurak` |
+| `POSTGRES_READONLY_USER` | 읽기 전용 사용자. `POSTGRES_USER`와 달라야 함 | `devgyurak` |
 | `POSTGRES_READONLY_PASSWORD` | 읽기 전용 사용자 비밀번호 | 변경 권장 |
 | `POSTGRES_SLOW_QUERY_MS` | slow query 기준 ms | `500` |
 
