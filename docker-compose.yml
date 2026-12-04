@@ -3,8 +3,8 @@ services:
     build:
       context: .
       args:
-        POSTGRES_IMAGE: postgres:${POSTGRES_VERSION:-17.10}
-    image: ${IMAGE_NAME:-postgresql-logrotate}:${POSTGRES_VERSION:-17.10}
+        POSTGRES_IMAGE: postgres:${POSTGRES_VERSION:-19.0}
+    image: ${IMAGE_NAME:-postgresql-logrotate}:${POSTGRES_VERSION:-19.0}
     container_name: postgres-master
     restart: unless-stopped
     environment:
@@ -23,7 +23,7 @@ services:
     ports:
       - "${POSTGRES_MASTER_PORT:-5432}:5432"
     volumes:
-      - postgres-master-data:/var/lib/postgresql/data
+      - postgres-master-data:/var/lib/postgresql
       - postgres-master-logs:/var/log/postgresql
     healthcheck:
       test:
@@ -40,8 +40,8 @@ services:
     build:
       context: .
       args:
-        POSTGRES_IMAGE: postgres:${POSTGRES_VERSION:-17.10}
-    image: ${IMAGE_NAME:-postgresql-logrotate}:${POSTGRES_VERSION:-17.10}
+        POSTGRES_IMAGE: postgres:${POSTGRES_VERSION:-19.0}
+    image: ${IMAGE_NAME:-postgresql-logrotate}:${POSTGRES_VERSION:-19.0}
     container_name: postgres-replica
     restart: unless-stopped
     environment:
@@ -55,7 +55,7 @@ services:
     ports:
       - "${POSTGRES_REPLICA_PORT:-5433}:5432"
     volumes:
-      - postgres-replica-data:/var/lib/postgresql/data
+      - postgres-replica-data:/var/lib/postgresql
       - postgres-replica-logs:/var/log/postgresql
     healthcheck:
       test:

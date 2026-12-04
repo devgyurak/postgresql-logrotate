@@ -55,6 +55,17 @@ is_postgres_command() {
     [ "${1:-}" = "postgres" ] || [ "${1:-}" = "" ]
 }
 
+validate_replication_mode() {
+    case "${POSTGRES_REPLICATION_MODE:=master}" in
+        master | replica | standalone) ;;
+        *)
+            echo "POSTGRES_REPLICATION_MODE must be one of: master, replica, standalone (got: ${POSTGRES_REPLICATION_MODE})." >&2
+            exit 1
+            ;;
+    esac
+    export POSTGRES_REPLICATION_MODE
+}
+
 bootstrap_replica() {
     if [ "${POSTGRES_REPLICATION_MODE:-master}" != "replica" ] || ! is_postgres_command "$@"; then
         return
@@ -66,12 +77,24 @@ bootstrap_replica() {
     : "${POSTGRES_REPLICATION_PASSWORD:=replicator-password}"
 
     mkdir -p "${PGDATA}"
+    # 18+ images keep PGDATA under /var/lib/postgresql/<major>/docker.
+    chown postgres:postgres "$(dirname "${PGDATA}")"
     chown -R postgres:postgres "${PGDATA}"
     chmod 0700 "${PGDATA}"
 
     if [ -s "${PGDATA}/PG_VERSION" ]; then
         return
     fi
+
+    # Refuse to clone next to data from another major version (e.g. a 17.x volume).
+    local old_dir
+    for old_dir in /var/lib/postgresql /var/lib/postgresql/data /var/lib/postgresql/*/docker; do
+        if [ "${old_dir}" != "${PGDATA}" ] && [ -s "${old_dir}/PG_VERSION" ]; then
+            echo "Found PostgreSQL $(cat "${old_dir}/PG_VERSION") data in ${old_dir}." >&2
+            echo "A replica is rebuilt from the primary: remove the replica data volume and start again." >&2
+            exit 1
+        fi
+    done
 
     echo "Waiting for primary PostgreSQL at ${POSTGRES_PRIMARY_HOST}:${POSTGRES_PRIMARY_PORT}..."
     until PGPASSWORD="${POSTGRES_REPLICATION_PASSWORD}" pg_isready \
@@ -92,6 +115,8 @@ bootstrap_replica() {
         -p "${POSTGRES_PRIMARY_PORT}" \
         -U "${POSTGRES_REPLICATION_USER}"
 }
+
+validate_replication_mode
 
 if [ "$(id -u)" = "0" ]; then
     setup_timezone

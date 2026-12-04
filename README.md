@@ -1,11 +1,12 @@
-# PostgreSQL Master/Replica Logrotate Docker
+# PostgreSQL Logrotate Docker
 
-PostgreSQL 공식 Docker 이미지를 기반으로 만든 master/replica 운영용 이미지입니다.
+PostgreSQL 공식 Docker 이미지를 기반으로 만든 logrotate 이미지입니다. master/replica streaming replication 구성과 단독(standalone) 실행을 모두 지원합니다.
 
 구성 목표는 다음과 같습니다.
 
-- PostgreSQL `17.10` 기반
+- PostgreSQL `19.0` 기반
 - master 1대, replica 1대 streaming replication
+- replication 없이 단독(standalone) 실행 지원
 - app 서버의 HAProxy를 통한 write/read 라우팅
 - 매일 00:00 로그 압축
 - 365일이 지난 압축 로그 삭제
@@ -33,11 +34,16 @@ replica server
 
 ## 이미지
 
-- 베이스 이미지: `postgres:17.10`
-- 빌드 이미지: `postgresql-logrotate:17.10`
-- Docker Hub 태그: PostgreSQL 버전 태그 기준, 예: `17.10`
+- 베이스 이미지: `postgres:19.0`
+- 빌드 이미지: `postgresql-logrotate:19.0`
+- Docker Hub 태그: PostgreSQL 버전 태그 기준, 예: `19.0`
 
-PostgreSQL은 `17.x.x`가 아니라 `17.10`처럼 `major.minor` 형식의 버전을 사용합니다.
+PostgreSQL은 `19.x.x`가 아니라 `19.0`처럼 `major.minor` 형식의 버전을 사용합니다.
+
+PostgreSQL 18+ 공식 이미지부터 데이터 경로가 바뀌었습니다.
+
+- `PGDATA`: `/var/lib/postgresql/19/docker`
+- 볼륨 마운트 위치: `/var/lib/postgresql` (`/var/lib/postgresql/data`가 아님)
 
 ## PostgreSQL 구성
 
@@ -75,6 +81,57 @@ DAU 2만 규모를 전제로 한 기본값입니다. 실제 동시 접속 수가
 
 기본 예시는 [.env.example](.env.example)에 들어 있습니다. 운영에서는 모든 비밀번호를 반드시 변경하세요.
 
+## 단독(standalone) 실행: replication 없이 logrotate만 사용
+
+replication 없이 PostgreSQL 1대에 로그 분리와 logrotate만 붙여 쓰려면 `POSTGRES_REPLICATION_MODE=standalone`으로 실행합니다.
+
+- replication 계정(`replicator`)과 pg_hba의 replication 허용 규칙을 만들지 않습니다.
+- 읽기 전용 계정, `POSTGRES_ALLOWED_NETWORK` 접속 허용, 튜닝 설정, 로그 분리/logrotate는 master와 동일하게 적용됩니다.
+
+`docker run` 예시:
+
+```bash
+docker run -d --name postgres \
+  --restart unless-stopped \
+  -p 5432:5432 \
+  -e TZ=Asia/Seoul \
+  -e POSTGRES_REPLICATION_MODE=standalone \
+  -e POSTGRES_DB=app \
+  -e POSTGRES_PASSWORD=<change-password> \
+  -e POSTGRES_READONLY_PASSWORD=<change-readonly-password> \
+  -v postgres-data:/var/lib/postgresql \
+  -v postgres-logs:/var/log/postgresql \
+  <DOCKERHUB_USERNAME>/postgresql-logrotate:19.0
+```
+
+Compose 예시:
+
+```yaml
+services:
+  postgres:
+    image: <DOCKERHUB_USERNAME>/postgresql-logrotate:19.0
+    restart: unless-stopped
+    environment:
+      TZ: Asia/Seoul
+      POSTGRES_REPLICATION_MODE: standalone
+      POSTGRES_DB: app
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?required}
+      POSTGRES_READONLY_PASSWORD: ${POSTGRES_READONLY_PASSWORD:?required}
+      POSTGRES_ALLOWED_NETWORK: ${POSTGRES_ALLOWED_NETWORK:-0.0.0.0/0}
+      POSTGRES_SLOW_QUERY_MS: ${POSTGRES_SLOW_QUERY_MS:-500}
+    ports:
+      - "5432:5432"
+    volumes:
+      - postgres-data:/var/lib/postgresql
+      - postgres-logs:/var/log/postgresql
+
+volumes:
+  postgres-data:
+  postgres-logs:
+```
+
+`shared_buffers = 16GB` 등 튜닝 값은 64GB RAM 서버 기준입니다. 메모리가 작은 서버라면 [docker/postgres/postgresql.conf](docker/postgres/postgresql.conf)를 조정하세요.
+
 ## 로그 관리
 
 로그는 rsyslog로 분리 저장됩니다.
@@ -110,10 +167,11 @@ logrotate는 세 로그 파일을 모두 관리합니다.
 
 | 변수 | 설명 | 예시 |
 | --- | --- | --- |
-| `POSTGRES_VERSION` | 사용할 PostgreSQL 버전 | `17.10` |
+| `POSTGRES_VERSION` | 사용할 PostgreSQL 버전 | `19.0` |
 | `IMAGE_NAME` | 로컬 이미지 이름 | `postgresql-logrotate` |
 | `TZ` | 컨테이너 시간대 | `Asia/Seoul` |
 | `POSTGRES_DB` | 초기 DB 이름 | `app` |
+| `POSTGRES_REPLICATION_MODE` | `master`, `replica`, `standalone` 중 하나. 기본값 `master` | `master` |
 | `POSTGRES_USER` | superuser 이름 | `postgres` |
 | `POSTGRES_PASSWORD` | superuser 비밀번호 | 변경 필요 |
 | `POSTGRES_MASTER_PORT` | master 서버 외부 포트 | `5432` |
@@ -155,7 +213,7 @@ cp .env.example .env
 master 서버의 `.env` 예시입니다.
 
 ```env
-POSTGRES_VERSION=17.10
+POSTGRES_VERSION=19.0
 IMAGE_NAME=postgresql-logrotate
 TZ=Asia/Seoul
 
@@ -185,7 +243,7 @@ docker compose up -d --build postgres-master
 replica 서버의 `.env` 예시입니다.
 
 ```env
-POSTGRES_VERSION=17.10
+POSTGRES_VERSION=19.0
 IMAGE_NAME=postgresql-logrotate
 TZ=Asia/Seoul
 
@@ -320,6 +378,12 @@ GitHub 저장소의 `Settings > Secrets and variables > Actions`에 아래 시�
 - `DOCKERHUB_USERNAME`: Docker Hub 사용자명
 - `DOCKERHUB_TOKEN`: Docker Hub Access Token
 
+PostgreSQL 버전을 바꿔 배포하려면 GitHub Actions variable에 아래 값을 등록하거나 수정하세요. 없으면 기본값 `19.0`을 사용합니다.
+
+```text
+POSTGRES_VERSION=19.0
+```
+
 기본 Docker Hub 이미지 이름은 아래와 같습니다.
 
 ```text
@@ -328,7 +392,7 @@ DOCKERHUB_USERNAME/postgresql-logrotate
 
 push되는 태그는 실제 사용할 PostgreSQL 버전을 기준으로 생성됩니다.
 
-- `17.10`
+- `19.0`
 - `sha-<커밋 SHA>`
 
 ## 운영 주의 사항
@@ -339,4 +403,7 @@ push되는 태그는 실제 사용할 PostgreSQL 버전을 기준으로 생성�
 - replica는 읽기 전용입니다. 쓰기 트래픽은 반드시 master endpoint로 보내세요.
 - async replication이므로 master 장애 직전의 일부 WAL이 replica에 반영되지 않았을 수 있습니다.
 - failover 자동 승격은 이 프로젝트 범위에 포함되어 있지 않습니다. 자동 failover가 필요하면 Patroni, repmgr 같은 관리 계층을 추가하세요.
-- PostgreSQL 컨테이너의 `/var/lib/postgresql/data`와 `/var/log/postgresql` 볼륨은 서버 디스크 백업 정책에 포함하세요.
+- PostgreSQL 컨테이너의 `/var/lib/postgresql`와 `/var/log/postgresql` 볼륨은 서버 디스크 백업 정책에 포함하세요.
+- `17.x` 데이터 볼륨은 `19.0` 이미지로 바로 띄울 수 없습니다. 메이저 버전 간 데이터 형식이 달라 `pg_dump`/`pg_restore` 또는 `pg_upgrade`로 이전해야 합니다.
+  - 17 볼륨을 그대로 붙이면 master/standalone은 공식 entrypoint가, replica는 이 이미지의 entrypoint가 오류를 내고 기동을 중단합니다. 빈 DB로 새로 뜨지 않습니다.
+  - 권장 순서: 17 master에서 `pg_dumpall`로 백업 → 새 볼륨으로 19 master 실행 후 복원 → replica는 기존 볼륨을 지우고 다시 실행해 `pg_basebackup`으로 재구성.

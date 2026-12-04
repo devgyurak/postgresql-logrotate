@@ -1,4 +1,4 @@
-ARG POSTGRES_IMAGE=postgres:17.10
+ARG POSTGRES_IMAGE=postgres:19.0
 FROM ${POSTGRES_IMAGE}
 
 RUN apt-get update \

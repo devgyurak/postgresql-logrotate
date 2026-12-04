@@ -1,7 +1,12 @@
 #!/usr/bin/env bash
 set -Eeuo pipefail
 
-if [ "${POSTGRES_REPLICATION_MODE:-master}" != "master" ]; then
+# master: replication role + replication pg_hba + read-only role
+# standalone: read-only role only (no replication access)
+# replica: data comes from pg_basebackup, so initdb scripts never run there
+MODE="${POSTGRES_REPLICATION_MODE:-master}"
+
+if [ "${MODE}" != "master" ] && [ "${MODE}" != "standalone" ]; then
     exit 0
 fi
 
@@ -12,25 +17,34 @@ fi
 : "${POSTGRES_READONLY_USER:=devgyurak}"
 : "${POSTGRES_READONLY_PASSWORD:=test-password}"
 
-cat >> "${PGDATA}/pg_hba.conf" <<EOF
+{
+    echo
+    echo "# Client access."
+    echo "host all all ${POSTGRES_ALLOWED_NETWORK} scram-sha-256"
+    if [ "${MODE}" = "master" ]; then
+        echo "# Streaming replication."
+        echo "host replication ${POSTGRES_REPLICATION_USER} ${POSTGRES_REPLICATION_NETWORK} scram-sha-256"
+    fi
+} >> "${PGDATA}/pg_hba.conf"
 
-# Streaming replication and client access.
-host replication ${POSTGRES_REPLICATION_USER} ${POSTGRES_REPLICATION_NETWORK} scram-sha-256
-host all all ${POSTGRES_ALLOWED_NETWORK} scram-sha-256
-EOF
-
-psql -v ON_ERROR_STOP=1 \
-    --username "${POSTGRES_USER}" \
-    --dbname "${POSTGRES_DB}" \
-    -v replication_user="${POSTGRES_REPLICATION_USER}" \
-    -v replication_password="${POSTGRES_REPLICATION_PASSWORD}" \
-    -v readonly_user="${POSTGRES_READONLY_USER}" \
-    -v readonly_password="${POSTGRES_READONLY_PASSWORD}" <<'EOSQL'
+if [ "${MODE}" = "master" ]; then
+    psql -v ON_ERROR_STOP=1 \
+        --username "${POSTGRES_USER}" \
+        --dbname "${POSTGRES_DB}" \
+        -v replication_user="${POSTGRES_REPLICATION_USER}" \
+        -v replication_password="${POSTGRES_REPLICATION_PASSWORD}" <<'EOSQL'
 SELECT format('CREATE ROLE %I WITH REPLICATION LOGIN PASSWORD %L', :'replication_user', :'replication_password')
 WHERE NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = :'replication_user') \gexec
 
 SELECT format('ALTER ROLE %I WITH REPLICATION LOGIN PASSWORD %L', :'replication_user', :'replication_password') \gexec
+EOSQL
+fi
 
+psql -v ON_ERROR_STOP=1 \
+    --username "${POSTGRES_USER}" \
+    --dbname "${POSTGRES_DB}" \
+    -v readonly_user="${POSTGRES_READONLY_USER}" \
+    -v readonly_password="${POSTGRES_READONLY_PASSWORD}" <<'EOSQL'
 SELECT format('CREATE ROLE %I WITH LOGIN PASSWORD %L', :'readonly_user', :'readonly_password')
 WHERE NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = :'readonly_user') \gexec
 
