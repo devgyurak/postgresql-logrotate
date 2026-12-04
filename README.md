@@ -73,11 +73,11 @@ DAU 2만 규모를 전제로 한 기본값입니다. 실제 동시 접속 수가
 
 ## 초기 계정
 
-초기화 시 읽기 전용 계정이 생성됩니다.
+읽기 전용 계정은 선택 사항입니다. `POSTGRES_READONLY_USER`를 지정한 경우에만 초기화 시 생성됩니다.
 
-- 사용자: `devgyurak`
+- 사용자 변수: `POSTGRES_READONLY_USER` (비우면 생성하지 않음, `POSTGRES_USER`와 달라야 함)
+- 비밀번호 변수: `POSTGRES_READONLY_PASSWORD` (사용자를 지정하면 필수)
 - 권한: `CONNECT`, `public` 스키마 `USAGE`, 기존 및 신규 테이블/시퀀스 `SELECT`
-- 비밀번호 변수: `POSTGRES_READONLY_PASSWORD`
 
 기본 예시는 [.env.example](.env.example)에 들어 있습니다. 운영에서는 모든 비밀번호를 반드시 변경하세요.
 
@@ -86,7 +86,7 @@ DAU 2만 규모를 전제로 한 기본값입니다. 실제 동시 접속 수가
 replication 없이 PostgreSQL 1대에 로그 분리와 logrotate만 붙여 쓰려면 `POSTGRES_REPLICATION_MODE=standalone`으로 실행합니다.
 
 - replication 계정(`replicator`)과 pg_hba의 replication 허용 규칙을 만들지 않습니다.
-- 읽기 전용 계정, `POSTGRES_ALLOWED_NETWORK` 접속 허용, 튜닝 설정, 로그 분리/logrotate는 master와 동일하게 적용됩니다.
+- 읽기 전용 계정(선택), `POSTGRES_ALLOWED_NETWORK` 접속 허용, 튜닝 설정, 로그 분리/logrotate는 master와 동일하게 적용됩니다.
 
 `docker run` 예시:
 
@@ -98,7 +98,6 @@ docker run -d --name postgres \
   -e POSTGRES_REPLICATION_MODE=standalone \
   -e POSTGRES_DB=app \
   -e POSTGRES_PASSWORD=<change-password> \
-  -e POSTGRES_READONLY_PASSWORD=<change-readonly-password> \
   -v postgres-data:/var/lib/postgresql \
   -v postgres-logs:/var/log/postgresql \
   <DOCKERHUB_USERNAME>/postgresql-logrotate:19.0
@@ -116,7 +115,9 @@ services:
       POSTGRES_REPLICATION_MODE: standalone
       POSTGRES_DB: app
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?required}
-      POSTGRES_READONLY_PASSWORD: ${POSTGRES_READONLY_PASSWORD:?required}
+      # 읽기 전용 계정이 필요할 때만 지정
+      POSTGRES_READONLY_USER: ${POSTGRES_READONLY_USER:-}
+      POSTGRES_READONLY_PASSWORD: ${POSTGRES_READONLY_PASSWORD:-}
       POSTGRES_ALLOWED_NETWORK: ${POSTGRES_ALLOWED_NETWORK:-0.0.0.0/0}
       POSTGRES_SLOW_QUERY_MS: ${POSTGRES_SLOW_QUERY_MS:-500}
     ports:
@@ -182,8 +183,8 @@ logrotate는 세 로그 파일을 모두 관리합니다.
 | `POSTGRES_PRIMARY_PORT` | replica가 접속할 master 포트 | `5432` |
 | `POSTGRES_REPLICATION_NETWORK` | master가 허용할 replica IP 대역 | `10.0.0.20/32` |
 | `POSTGRES_ALLOWED_NETWORK` | client 접속 허용 대역 | `10.0.0.30/32` |
-| `POSTGRES_READONLY_USER` | 읽기 전용 사용자. `POSTGRES_USER`와 달라야 함 | `devgyurak` |
-| `POSTGRES_READONLY_PASSWORD` | 읽기 전용 사용자 비밀번호 | 변경 권장 |
+| `POSTGRES_READONLY_USER` | 읽기 전용 사용자(선택). 비우면 생성 안 함. `POSTGRES_USER`와 달라야 함 | `devgyurak` |
+| `POSTGRES_READONLY_PASSWORD` | 읽기 전용 사용자 비밀번호. 사용자를 지정하면 필수 | 변경 필요 |
 | `POSTGRES_SLOW_QUERY_MS` | slow query 기준 ms | `500` |
 
 ## 운영 배포
@@ -198,7 +199,7 @@ cp .env.example .env
 
 - `POSTGRES_PASSWORD`
 - `POSTGRES_REPLICATION_PASSWORD`
-- `POSTGRES_READONLY_PASSWORD`
+- `POSTGRES_READONLY_PASSWORD` (읽기 전용 계정을 쓰는 경우)
 - `POSTGRES_REPLICATION_NETWORK`
 - `POSTGRES_ALLOWED_NETWORK`
 
@@ -227,6 +228,7 @@ POSTGRES_REPLICATION_PASSWORD=change-replication-password
 POSTGRES_REPLICATION_NETWORK=10.0.0.20/32
 POSTGRES_ALLOWED_NETWORK=10.0.0.30/32
 
+# 읽기 전용 계정이 필요 없으면 두 값을 비워 두세요.
 POSTGRES_READONLY_USER=devgyurak
 POSTGRES_READONLY_PASSWORD=change-readonly-password
 POSTGRES_SLOW_QUERY_MS=500
@@ -310,7 +312,7 @@ backend postgres_replica
 
 ```text
 DATABASE_WRITE_URL=postgresql://postgres:<password>@app-server:5432/app
-DATABASE_READ_URL=postgresql://devgyurak:<password>@app-server:5433/app
+DATABASE_READ_URL=postgresql://<readonly-user>:<password>@app-server:5433/app
 ```
 
 이 HAProxy 예시는 TCP 생존 확인만 합니다. 더 엄격하게 master/replica 역할까지 확인하려면 HAProxy의 `external-check` 스크립트나 별도 HTTP health exporter를 붙여 `pg_is_in_recovery()` 결과를 검사하세요.

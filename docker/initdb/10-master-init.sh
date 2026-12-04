@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 set -Eeuo pipefail
 
-# master: replication role + replication pg_hba + read-only role
-# standalone: read-only role only (no replication access)
+# master: replication role + replication pg_hba + optional read-only role
+# standalone: optional read-only role only (no replication access)
 # replica: data comes from pg_basebackup, so initdb scripts never run there
 MODE="${POSTGRES_REPLICATION_MODE:-master}"
 
@@ -14,8 +14,8 @@ fi
 : "${POSTGRES_REPLICATION_PASSWORD:=replicator-password}"
 : "${POSTGRES_REPLICATION_NETWORK:=0.0.0.0/0}"
 : "${POSTGRES_ALLOWED_NETWORK:=0.0.0.0/0}"
-: "${POSTGRES_READONLY_USER:=devgyurak}"
-: "${POSTGRES_READONLY_PASSWORD:=test-password}"
+: "${POSTGRES_READONLY_USER:=}"
+: "${POSTGRES_READONLY_PASSWORD:=}"
 
 {
     echo
@@ -38,6 +38,11 @@ WHERE NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = :'replication_user') \g
 
 SELECT format('ALTER ROLE %I WITH REPLICATION LOGIN PASSWORD %L', :'replication_user', :'replication_password') \gexec
 EOSQL
+fi
+
+# The read-only role is optional.
+if [ -z "${POSTGRES_READONLY_USER}" ]; then
+    exit 0
 fi
 
 psql -v ON_ERROR_STOP=1 \

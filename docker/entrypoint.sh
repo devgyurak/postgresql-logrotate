@@ -73,7 +73,17 @@ validate_init_users() {
     fi
 
     local superuser="${POSTGRES_USER:-postgres}"
-    local readonly_user="${POSTGRES_READONLY_USER:-devgyurak}"
+    local readonly_user="${POSTGRES_READONLY_USER:-}"
+
+    # The read-only role is optional.
+    if [ -z "${readonly_user}" ]; then
+        return
+    fi
+
+    if [ -z "${POSTGRES_READONLY_PASSWORD:-}" ]; then
+        echo "POSTGRES_READONLY_PASSWORD is required when POSTGRES_READONLY_USER is set." >&2
+        exit 1
+    fi
 
     if [ "${superuser}" = "${readonly_user}" ]; then
         echo "POSTGRES_USER and POSTGRES_READONLY_USER must be different (both are '${superuser}')." >&2
